@@ -21,6 +21,84 @@ jobs:
       - name: Unpack private source
         run: |
           mkdir app
+          tar -xzf ios-source-v0.1.3-r1.tar.gz -C app
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pnpm
+        run: npm install --global pnpm@11.16.0
+
+      - name: Install dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      - name: Bundle and verify local app
+        working-directory: app
+        run: |
+          pnpm bundle:web
+          pnpm typecheck
+          pnpm test
+
+      - name: Generate native iOS project
+        working-directory: app
+        run: pnpm exec expo prebuild --platform ios --clean
+
+      - name: Compile unsigned device IPA
+        working-directory: app
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="$(find ios -maxdepth 1 -type d -name '*.xcworkspace' -print -quit)"
+          scheme_file="$(find ios -path '*/xcshareddata/xcschemes/*.xcscheme' -not -path '*/Pods/*' -print -quit)"
+          test -n "$workspace"
+          test -n "$scheme_file"
+          scheme="$(basename "$scheme_file" .xcscheme)"
+          derived="$RUNNER_TEMP/SongjianDerivedData"
+          output="$RUNNER_TEMP/SongjianIPA"
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' clean build
+          app_path="$(find "$derived/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$app_path"
+          mkdir -p "$output/Payload"
+          ditto "$app_path" "$output/Payload/$(basename "$app_path")"
+          (cd "$output" && /usr/bin/zip -qry Songjian-Bonsai-Care-v0.1.3-unsigned.ipa Payload)
+          shasum -a 256 "$output/Songjian-Bonsai-Care-v0.1.3-unsigned.ipa" > "$output/SHA256.txt"
+          echo "artifact_dir=$output" >> "$GITHUB_ENV"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Songjian-Bonsai-Care-v0.1.3-unsigned-IPA
+          path: |
+            ${{ env.artifact_dir }}/Songjian-Bonsai-Care-v0.1.3-unsigned.ipa
+            ${{ env.artifact_dir }}/SHA256.txt
+          retention-days: 14
+          if-no-files-found: error
+name: Build unsigned Songjian iPhone IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out private build package
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26.6
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+
+      - name: Unpack private source
+        run: |
+          mkdir app
           tar -xzf ios-source-v0.1.2-r1.tar.gz -C app
 
       - name: Set up Node.js
