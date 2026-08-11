@@ -21,7 +21,7 @@ jobs:
       - name: Unpack private source
         run: |
           mkdir app
-          tar -xzf ios-source-v0.1.0-r2.tar.gz -C app
+          tar -xzf ios-source-v0.1.0-r3.tar.gz -C app
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
